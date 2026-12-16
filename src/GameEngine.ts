@@ -38,9 +38,7 @@ export class GameEngine {
     this.onHudUpdate = onHudUpdate;
   }
 
-  // Deterministic height formula so tanks always spawn cleanly above hills
   public static getTerrainHeight(x: number, z: number): number {
-    // Keep central spawn valley relatively gentle while creating tall flanking ridges
     const distFromCenter = Math.hypot(x, z);
     const valleyMask = Math.min(1, distFromCenter / 35);
     const h1 = Math.sin(x * 0.035) * Math.cos(z * 0.035) * 6.5;
@@ -54,12 +52,10 @@ export class GameEngine {
     this.scene.fogColor = new Color3(0.65, 0.76, 0.85);
     this.scene.fogDensity = 0.0045;
 
-    // Initialize Havok Physics
     const havokInstance = await HavokPhysics();
     const havokPlugin = new HavokPlugin(true, havokInstance);
     this.scene.enablePhysics(new Vector3(0, -9.81, 0), havokPlugin);
 
-    // Lighting & Shadows
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), this.scene);
     hemi.intensity = 0.7;
     hemi.groundColor = new Color3(0.25, 0.28, 0.18);
@@ -70,7 +66,6 @@ export class GameEngine {
     const shadows = new ShadowGenerator(2048, dirLight);
     shadows.useBlurExponentialShadowMap = true;
 
-    // 3D Rolling Terrain & Cover
     this.buildTerrain(shadows);
 
     // Spawn Player BT-5
@@ -79,7 +74,7 @@ export class GameEngine {
       this.scene,
       'Player BT-5',
       new Vector3(0, pY, -55),
-      new Color3(0.24, 0.34, 0.17), // Soviet 4BO Olive Green
+      new Color3(0.24, 0.34, 0.17),
       shadows,
       (msg) => this.onHudUpdate({ combatLog: msg })
     );
@@ -98,7 +93,7 @@ export class GameEngine {
         this.scene,
         `Enemy BT-5 #${idx + 1}`,
         new Vector3(coord.x, y, coord.z),
-        new Color3(0.42, 0.32, 0.22), //Captured / Desert Sand-Brown BT-5
+        new Color3(0.42, 0.32, 0.22),
         shadows,
         (msg) => this.onHudUpdate({ combatLog: msg })
       );
@@ -106,10 +101,17 @@ export class GameEngine {
       this.enemies.push(new AIController(enemyTank, this.player));
     });
 
-    // Camera Setup
-    this.camera = new ArcRotateCamera('cam', -Math.PI / 2, Math.PI / 2.6, 13, this.player.hull.position, this.scene);
-    this.camera.lowerBetaLimit = 0.15;
-    this.camera.upperBetaLimit = Math.PI / 2.02;
+    // Camera Setup (Detached from default mouse drag so pointer-lock controls it cleanly)
+    this.camera = new ArcRotateCamera(
+      'cam',
+      -Math.PI / 2,
+      Math.PI / 2.6,
+      12,
+      this.player.hull.position.clone(),
+      this.scene
+    );
+    this.camera.inputs.clear();
+    this.camera.minZ = 0.1;
 
     this.setupInputs();
 
@@ -130,7 +132,6 @@ export class GameEngine {
     const subdivisions = 90;
     const ground = MeshBuilder.CreateGround('terrain', { width: size, height: size, subdivisions, updatable: true }, this.scene);
 
-    // Sculpt vertices into 3D hills
     const positions = ground.getVerticesData(VertexBuffer.PositionKind)!;
     for (let i = 0; i < positions.length; i += 3) {
       const x = positions[i];
@@ -146,10 +147,8 @@ export class GameEngine {
     ground.material = groundMat;
     ground.receiveShadows = true;
 
-    // Exact 3D mesh physics collider so tanks drive up hills and tilt naturally
     new PhysicsAggregate(ground, PhysicsShapeType.MESH, { mass: 0, friction: 0.7 }, this.scene);
 
-    // Scatter boulders/ruins for hard cover
     const rockMat = new StandardMaterial('rockMat', this.scene);
     rockMat.diffuseColor = new Color3(0.42, 0.4, 0.37);
 
@@ -186,8 +185,8 @@ export class GameEngine {
       }
       if (e.code === 'ShiftLeft') {
         this.isSniper = !this.isSniper;
-        this.camera.radius = this.isSniper ? 0.8 : 13;
-        this.camera.fov = this.isSniper ? 0.35 : 0.8;
+        this.camera.radius = this.isSniper ? 0.2 : 12;
+        this.camera.fov = this.isSniper ? 0.32 : 0.8;
         this.onHudUpdate({ isSniper: this.isSniper });
       }
     });
@@ -207,8 +206,8 @@ export class GameEngine {
 
     window.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === canvas) {
-        this.camera.alpha -= e.movementX * 0.0025;
-        this.camera.beta = Math.max(0.15, Math.min(Math.PI / 2.02, this.camera.beta - e.movementY * 0.0025));
+        this.camera.alpha -= e.movementX * 0.0028;
+        this.camera.beta = Math.max(0.25, Math.min(Math.PI / 2.02, this.camera.beta - e.movementY * 0.0028));
       }
     });
   }
@@ -221,12 +220,17 @@ export class GameEngine {
       const steer = (this.keys['KeyD'] ? 1 : 0) - (this.keys['KeyA'] ? 1 : 0);
       this.player.drive(throttle, steer);
 
-      const aimTarget = this.camera.position.add(this.camera.getForwardRay(140).direction.scale(140));
+      // Move camera target smoothly WITH the tank every frame
+      const tankPos = this.player.hull.getAbsolutePosition();
+      const pivotHeight = this.isSniper ? 1.55 : 2.1;
+      const desiredTarget = tankPos.add(new Vector3(0, pivotHeight, 0));
+      Vector3.LerpToRef(this.camera.target, desiredTarget, 0.35, this.camera.target);
+
+      // Aim turret at a point 140m straight down the center of the camera crosshair
+      const forwardDir = this.camera.target.subtract(this.camera.position).normalize();
+      const aimTarget = this.camera.target.add(forwardDir.scale(140));
       this.player.aimAt(aimTarget, dt);
       this.player.update(dt);
-
-      const offset = this.isSniper ? new Vector3(0, 2.05, 0) : new Vector3(0, 1.6, 0);
-      this.camera.target = this.player.hull.position.add(offset);
     }
 
     let aliveCount = 0;
@@ -250,4 +254,3 @@ export class GameEngine {
     this.engine.dispose();
   }
 }
-
