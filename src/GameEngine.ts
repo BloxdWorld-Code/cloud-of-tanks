@@ -46,7 +46,14 @@ export class GameEngine {
     return (h1 + h2) * valleyMask;
   }
 
+  private async reportProgress(progress: number, stage: string) {
+    this.onHudUpdate({ loadProgress: progress, loadStage: stage });
+    // Yield 1 frame so React paints the updated progress bar before heavy CPU work
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
   async init() {
+    await this.reportProgress(15, 'Loading Havok Physics WASM...');
     this.scene.clearColor = new Color4(0.58, 0.75, 0.9, 1);
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogColor = new Color3(0.65, 0.76, 0.85);
@@ -56,6 +63,7 @@ export class GameEngine {
     const havokPlugin = new HavokPlugin(true, havokInstance);
     this.scene.enablePhysics(new Vector3(0, -9.81, 0), havokPlugin);
 
+    await this.reportProgress(40, 'Setting up Sun Lighting & Shadows...');
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), this.scene);
     hemi.intensity = 0.7;
     hemi.groundColor = new Color3(0.25, 0.28, 0.18);
@@ -63,12 +71,13 @@ export class GameEngine {
     const dirLight = new DirectionalLight('sun', new Vector3(-0.6, -1, -0.4), this.scene);
     dirLight.position = new Vector3(80, 120, 80);
     dirLight.intensity = 1.3;
-    const shadows = new ShadowGenerator(2048, dirLight);
+    const shadows = new ShadowGenerator(1024, dirLight);
     shadows.useBlurExponentialShadowMap = true;
 
+    await this.reportProgress(60, 'Sculpting 3D Terrain & Collision Mesh...');
     this.buildTerrain(shadows);
 
-    // Spawn Player BT-5
+    await this.reportProgress(80, 'Deploying BT-5 Platoons...');
     const pY = GameEngine.getTerrainHeight(0, -55) + 2.2;
     this.player = new TankEntity(
       this.scene,
@@ -80,7 +89,6 @@ export class GameEngine {
     );
     this.allTanks.push(this.player);
 
-    // Spawn 3 AI Enemy BT-5 Tanks
     const spawnCoords = [
       { x: -42, z: 50 },
       { x: 5, z: 65 },
@@ -101,7 +109,6 @@ export class GameEngine {
       this.enemies.push(new AIController(enemyTank, this.player));
     });
 
-    // Camera Setup (Detached from default mouse drag so pointer-lock controls it cleanly)
     this.camera = new ArcRotateCamera(
       'cam',
       -Math.PI / 2,
@@ -115,6 +122,9 @@ export class GameEngine {
 
     this.setupInputs();
 
+    await this.reportProgress(95, 'Compiling WebGL Shaders...');
+    await this.scene.whenReadyAsync();
+
     this.scene.onBeforeRenderObservable.add(() => {
       const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
       this.update(dt);
@@ -125,11 +135,14 @@ export class GameEngine {
     });
 
     window.addEventListener('resize', () => this.engine.resize());
+
+    await this.reportProgress(100, 'Ready for Battle!');
+    this.onHudUpdate({ isLoading: false });
   }
 
   private buildTerrain(shadows: ShadowGenerator) {
     const size = 280;
-    const subdivisions = 90;
+    const subdivisions = 75;
     const ground = MeshBuilder.CreateGround('terrain', { width: size, height: size, subdivisions, updatable: true }, this.scene);
 
     const positions = ground.getVerticesData(VertexBuffer.PositionKind)!;
@@ -220,13 +233,11 @@ export class GameEngine {
       const steer = (this.keys['KeyD'] ? 1 : 0) - (this.keys['KeyA'] ? 1 : 0);
       this.player.drive(throttle, steer);
 
-      // Move camera target smoothly WITH the tank every frame
       const tankPos = this.player.hull.getAbsolutePosition();
       const pivotHeight = this.isSniper ? 1.55 : 2.1;
       const desiredTarget = tankPos.add(new Vector3(0, pivotHeight, 0));
       Vector3.LerpToRef(this.camera.target, desiredTarget, 0.35, this.camera.target);
 
-      // Aim turret at a point 140m straight down the center of the camera crosshair
       const forwardDir = this.camera.target.subtract(this.camera.position).normalize();
       const aimTarget = this.camera.target.add(forwardDir.scale(140));
       this.player.aimAt(aimTarget, dt);
