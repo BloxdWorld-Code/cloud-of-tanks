@@ -14,9 +14,19 @@ export default function App() {
     maxHp: 100,
     reloadProgress: 1,
     shellType: 'AP',
-    enemiesAlive: 3,
+    blueTickets: 1000,
+    redTickets: 1000,
+    zones: [
+      { id: 'A', owner: 'NEUTRAL', progress: 0 },
+      { id: 'B', owner: 'NEUTRAL', progress: 0 },
+      { id: 'C', owner: 'NEUTRAL', progress: 0 }
+    ],
+    blueAlive: 4,
+    redAlive: 4,
     isSniper: false,
-    combatLog: 'Click screen to lock aim. WASD to drive, Click to fire.',
+    barrelScreenX: 0,
+    barrelScreenY: 0,
+    combatLog: 'Capture Zones A, B, and C! Click screen to lock aim.',
     gameOver: false,
     victory: false
   });
@@ -37,7 +47,6 @@ export default function App() {
   const handleRestart = () => {
     window.location.reload();
   };
-
   return (
     <>
       <canvas ref={canvasRef} />
@@ -45,7 +54,7 @@ export default function App() {
       {hud.isLoading && (
         <div className="loading-screen">
           <div className="loading-title">CLOUD OF TANKS</div>
-          <div className="loading-subtitle">BT-5 Light Tank Skirmish</div>
+          <div className="loading-subtitle">Domination Mode — Blue vs. Red BT-5 Division</div>
 
           <div className="loading-bar-wrap">
             <div className="loading-bar-fill" style={{ width: `${hud.loadProgress}%` }} />
@@ -56,7 +65,7 @@ export default function App() {
           </div>
 
           <div className="loading-tip">
-            <strong>Tactical Tip:</strong> Angle your BT-5 hull 30° toward enemy fire to bounce AP shells, and press <strong>Shift</strong> for 45mm gunner optics.
+            <strong>Domination Rules:</strong> Drive into glowing rings <strong>A, B, or C</strong> to capture them and bleed enemy tickets.
           </div>
         </div>
       )}
@@ -65,17 +74,56 @@ export default function App() {
         <>
           {hud.isSniper && <div className="sniper-overlay" />}
           <div className="crosshair" />
+          <div
+            className={`gun-circle ${hud.reloadProgress >= 1 ? 'ready' : ''}`}
+            style={{ left: `${hud.barrelScreenX}px`, top: `${hud.barrelScreenY}px` }}
+          />
 
           <div className="hud">
             <div className="top-bar">
               <div className="panel">
                 <h2 style={{ color: '#f97316', letterSpacing: '1px' }}>CLOUD OF TANKS</h2>
-                <p style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                  WASD: Drive | Mouse: Aim | Click: Fire | Shift: Sniper Zoom | 1/2: Ammo
+                <p style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
+                  WASD: Drive | Mouse: Aim | Click: Fire | Shift: Optics | 1/2: Ammo
                 </p>
               </div>
-              <div className="panel">
-                <strong>ENEMIES REMAINING: {hud.enemiesAlive}</strong>
+
+              <div className="panel" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ color: '#60a5fa', fontWeight: 800 }}>BLUE: {hud.blueTickets}</div>
+                  <div style={{ fontSize: '0.78rem', color: '#93c5fd' }}>Tanks: {hud.blueAlive}</div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {hud.zones.map((z) => {
+                    const bg =
+                      z.owner === 'BLUE' ? '#2563eb' : z.owner === 'RED' ? '#dc2626' : '#334155';
+                    return (
+                      <div
+                        key={z.id}
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '6px',
+                          background: bg,
+                          border: '2px solid #e2e8f0',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 900,
+                          fontSize: '1.05rem'
+                        }}
+                      >
+                        {z.id}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <div style={{ color: '#f87171', fontWeight: 800 }}>RED: {hud.redTickets}</div>
+                  <div style={{ fontSize: '0.78rem', color: '#fca5a5' }}>Tanks: {hud.redAlive}</div>
+                </div>
               </div>
             </div>
 
@@ -112,7 +160,7 @@ export default function App() {
       {(hud.gameOver || hud.victory) && (
         <div className="overlay-screen">
           <h1 style={{ fontSize: '3rem', color: hud.victory ? '#4ade80' : '#ef4444' }}>
-            {hud.victory ? 'VICTORY - SECTOR CLEARED' : 'TANK DESTROYED'}
+            {hud.victory ? 'VICTORY — BLUE TEAM WINS' : 'DEFEAT — RED TEAM WINS'}
           </h1>
           <button className="action-btn" onClick={handleRestart}>
             PLAY AGAIN
