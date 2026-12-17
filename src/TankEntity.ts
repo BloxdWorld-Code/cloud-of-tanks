@@ -188,8 +188,10 @@ export class TankEntity {
     const localTarget = Vector3.TransformCoordinates(targetPos, this.hull.getWorldMatrix().clone().invert());
     const desiredYaw = Math.atan2(localTarget.x, localTarget.z);
     let diff = desiredYaw - this.turretPivot.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff  0) {
+    while (diff > Math.PI) {
+      diff -= Math.PI * 2;
+    }
+    while (diff + Math.PI  0) {
       this.currentCooldown = Math.max(0, this.currentCooldown - dt);
     }
     this.beacon.rotation.y += dt * 2;
