@@ -187,11 +187,31 @@ export class TankEntity {
     if (this.isDestroyed) return;
     const localTarget = Vector3.TransformCoordinates(targetPos, this.hull.getWorldMatrix().clone().invert());
     const desiredYaw = Math.atan2(localTarget.x, localTarget.z);
-    let diff = desiredYaw - this.turretPivot.rotation.y;
-    while (diff > Math.PI) {
-      diff -= Math.PI * 2;
-    }
-    while (diff + Math.PI  0) {
+    const rawDiff = desiredYaw - this.turretPivot.rotation.y;
+    const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+    this.turretPivot.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), dt * 1.9);
+
+    const flatDist = Math.hypot(localTarget.x, localTarget.z);
+    const desiredPitch = -Math.atan2(localTarget.y - 0.9, flatDist);
+    this.barrelPivot.rotation.x = Math.max(-0.42, Math.min(0.14, desiredPitch));
+  }
+
+  public getBarrelScreenPos(): { x: number; y: number } {
+    const barrelForward = this.barrelPivot.getDirection(Vector3.Forward());
+    const aimPoint = this.barrelPivot.getAbsolutePosition().add(barrelForward.scale(140));
+    const engine = this.scene.getEngine();
+    const cam = this.scene.activeCamera!;
+    const projected = Vector3.Project(
+      aimPoint,
+      Matrix.Identity(),
+      this.scene.getTransformMatrix(),
+      cam.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight())
+    );
+    return { x: projected.x, y: projected.y };
+  }
+
+  public update(dt: number) {
+    if (this.currentCooldown > 0) {
       this.currentCooldown = Math.max(0, this.currentCooldown - dt);
     }
     this.beacon.rotation.y += dt * 2;
